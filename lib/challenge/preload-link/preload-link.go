@@ -86,7 +86,9 @@ func FillRegistration(state challenge.StateInterface, reg *challenge.Registratio
 
 		ctx, cancel := context.WithTimeout(r.Context(), params.Deadline)
 		defer cancel()
-		if result := ob.Await(issuerKey, ctx); result.Ok() {
+		// Concurrent requests with the same challenge key must not share a waiter.
+		id := challenge.RequestDataFromContext(r.Context()).Id
+		if result := ob.Await(id.String()+issuerKey, ctx); result.Ok() {
 			// this should serve!
 			return challenge.VerifyResultOK
 		} else if result == challenge.VerifyResultNone {
@@ -108,9 +110,10 @@ func FillRegistration(state challenge.StateInterface, reg *challenge.Registratio
 		key := challenge.GetChallengeKeyForRequest(state, reg, data.Expiration(reg.Duration), r)
 		issuerKey := issuer(key)
 
-		_, _, token, err := challenge.GetVerifyInformation(r, reg)
+		id, _, token, err := challenge.GetVerifyInformation(r, reg)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
 
 		verifyResult, _ := verifier(key, []byte(token), r)
@@ -123,10 +126,10 @@ func FillRegistration(state challenge.StateInterface, reg *challenge.Registratio
 			w.WriteHeader(http.StatusOK)
 		}
 
-		ob.Solve(issuerKey, verifyResult)
+		ob.Solve(id.String()+issuerKey, verifyResult)
 		if !verifyResult.Ok() {
 			// also give data on other failure when mismatched
-			ob.Solve(token, verifyResult)
+			ob.Solve(id.String()+token, verifyResult)
 		}
 	})
 	reg.Handler = mux
