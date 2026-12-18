@@ -264,13 +264,30 @@ func (state *State) handleRequest(w http.ResponseWriter, r *http.Request) {
 		data.ExtraHeaders.Set("X-Away-Rule", ruleName)
 		data.ExtraHeaders.Set("X-Away-Action", string(ruleAction))
 
-		// delete cookies set by go-away to prevent user tracking that way
-		cookies := r.Cookies()
-		r.Header.Del("Cookie")
-		for _, c := range cookies {
-			if !strings.HasPrefix(c.Name, utils.DefaultCookiePrefix) {
-				r.AddCookie(c)
-			}
+		// delete cookies set by go-away to prevent user tracking that way while preserving the raw value of other cookies.
+		const cookieHeader = "Cookie"
+
+		var kept []string
+		for _, line := range r.Header.Values(cookieHeader) {
+				for _, pair := range strings.Split(line, ";") {
+						pair = strings.TrimSpace(pair)
+						if pair == "" {
+								continue
+						}
+
+						// Cookie names end at the first "=". Preserve the original pair
+						// unchanged unless it is one of go-away's cookies.
+						name, _, ok := strings.Cut(pair, "=")
+						if !ok || strings.HasPrefix(strings.TrimSpace(name), utils.DefaultCookiePrefix) {
+								continue
+						}
+						kept = append(kept, pair)
+				}
+		}
+
+		r.Header.Del(cookieHeader)
+		if len(kept) > 0 {
+				r.Header.Set(cookieHeader, strings.Join(kept, "; "))
 		}
 
 		// set response headers
